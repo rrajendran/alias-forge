@@ -304,7 +304,7 @@ class Updater {
       type: 'info',
       title: 'Update Available',
       message: `Version ${info.version} is available.`,
-      detail: 'Would you like to download and install the update now?',
+      detail: 'This is a required update: the next release is a new app. Download and install it now?',
       buttons: ['Download Now', 'Later'],
       defaultId: 0,
       cancelId: 1

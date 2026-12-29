@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, shell } = require("electron");
 const path = require("path");
 const fs = require("fs").promises;
 const { exec } = require("child_process");
@@ -12,6 +12,7 @@ log.transports.console.level = 'debug';
 // Import updater and tray modules
 const updater = require("./updater");
 const tray = require("./tray");
+const migration = require("./migration");
 
 const execAsync = promisify(exec);
 let mainWindow = null;
@@ -107,6 +108,56 @@ function validateFilePath(filePath) {
   return normalizedPath;
 }
 
+/**
+ * Blocking screen shown instead of the app once the new version exists.
+ * Only "download", "back up my aliases" and "quit" are possible.
+ */
+async function runMigrationLock(gate) {
+  for (;;) {
+    const { response } = await dialog.showMessageBox({
+      type: "info",
+      title: "AliasForge has moved to a new app",
+      message: `AliasForge ${gate.version} is a new app and this version can no longer be used.`,
+      detail:
+        "Download the new app to continue. Your aliases are kept: the new app reads the same data. " +
+        "You can also save a backup copy of your aliases first.",
+      buttons: ["Download new app", "Back up my aliases", "Quit"],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+    });
+    if (response === 0) {
+      await shell.openExternal(gate.url);
+    } else if (response === 1) {
+      await backupAliasesForMigration();
+    } else {
+      app.quit();
+      return;
+    }
+  }
+}
+
+async function backupAliasesForMigration() {
+  const source = getDataFilePath("aliases.json");
+  try {
+    await fs.access(source);
+  } catch {
+    await dialog.showMessageBox({ type: "info", message: "No saved aliases were found to back up." });
+    return;
+  }
+  const { canceled, filePath } = await dialog.showSaveDialog({
+    title: "Save a backup of your aliases",
+    defaultPath: path.join(app.getPath("documents"), "aliasforge-aliases-backup.json"),
+  });
+  if (canceled || !filePath) return;
+  try {
+    await fs.copyFile(source, filePath);
+    await dialog.showMessageBox({ type: "info", message: "Backup saved.", detail: filePath });
+  } catch (err) {
+    await dialog.showMessageBox({ type: "error", message: "Backup failed", detail: err.message });
+  }
+}
+
 // ============================================
 // App Lifecycle
 // ============================================
@@ -124,6 +175,20 @@ app.whenReady().then(async () => {
   log.info('========================================');
 
   await ensureDataDirectory();
+
+  // Bridge release: once the new app is published, this build only offers the download.
+  const gate = await migration.checkMigration({
+    fetchImpl: fetch,
+    cacheFile: path.join(app.getPath("userData"), "migration-lock.json"),
+    platform: process.platform,
+    arch: process.arch,
+  });
+  log.info("Migration gate:", JSON.stringify({ locked: gate.locked, source: gate.source }));
+  if (gate.locked) {
+    await runMigrationLock(gate);
+    return;
+  }
+
   await setupIpcHandlers();
   createMainWindow();
 
