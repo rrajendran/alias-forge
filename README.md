@@ -12,7 +12,7 @@ AliasForge is a cross-platform desktop application for managing shell and CLI al
 - **Beautiful Themes**: Four built-in themes (Dark, Light, Sunset Glow, Forest Canopy) with dynamic theme switching
 - **Profile Management**: Organize aliases into profiles
 - **Safe Export**: Backup and rollback capabilities
-- **Secure**: Built with Electron security best practices
+- **Secure**: Built on Tauri (Rust) with a minimal, validated command surface
 
 ### Alias Management
 - **Create & Edit**: Intuitive modal dialog for managing aliases
@@ -72,32 +72,21 @@ AliasForge is a cross-platform desktop application for managing shell and CLI al
 
 ### Prerequisites
 
-- Node.js 18 or higher
-- npm or yarn
+- Rust (stable, 1.85+) and the Tauri CLI: `cargo install tauri-cli --version "^2"`
+- Platform build tools: Xcode command line tools (macOS), WebView2 + MSVC (Windows), `webkit2gtk-4.1` and `libayatana-appindicator3` (Linux)
 
-### Installation
+### Run
 
 ```bash
-# Install dependencies
-npm install
-
 # Run in development mode
-npm start
-
-# Run with DevTools
-npm run dev
+npm run dev        # or: cd src-tauri && cargo tauri dev
 ```
 
 ### Building
 
 ```bash
-# Build for current platform
+# Build for the current platform (installers land in src-tauri/target/release/bundle)
 npm run build
-
-# Build for specific platform
-npm run build:mac
-npm run build:win
-npm run build:linux
 ```
 
 ## Usage
@@ -169,88 +158,51 @@ Exported JSON structure:
 
 ```
 alias-forge/
-├── src/
-│   ├── main/           # Main process (Node.js)
-│   ├── preload/        # Preload scripts (secure bridge)
-│   └── renderer/       # Renderer process (UI)
-├── static/
-│   ├── css/            # Stylesheets and theme files
-│   │   ├── themes/     # Theme CSS files (Dark, Light, Sunset Glow, Forest Canopy)
-│   │   └── main.css    # Core application styles
-│   └── js/             # UI JavaScript
-│       ├── main.js             # Main application logic
-│       ├── theme-manager.js    # Dynamic theme management
-│       └── sidebar-manager.js  # Sidebar resize functionality
-├── tests/
-│   └── main.test.js    # Jest unit tests
-├── coverage/           # Test coverage reports
-├── assets/
-│   └── icons/          # Application icons (mac, win, png)
-├── data/
-│   └── aliases.example.json  # Example aliases file
-└── package.json
+├── src-tauri/              # Rust backend (Tauri 2)
+│   ├── src/
+│   │   ├── shell_config.rs # Managed block, backup, atomic write, rollback, import parsing
+│   │   ├── commands.rs     # Commands exposed to the UI (settings, aliases, files, updater)
+│   │   ├── tray.rs         # System tray, background mode, launch at login
+│   │   ├── paths.rs, util.rs, lib.rs, main.rs
+│   ├── capabilities/       # Tauri permissions (kept minimal)
+│   └── tauri.conf.json
+├── ui/                     # Front end (plain HTML/CSS/JS)
+│   ├── index.html
+│   └── static/             # css/themes, js (main, bridge, theme-manager, sidebar-manager)
+├── assets/                 # Source icons
+├── data/aliases.example.json
+└── package.json            # Thin npm wrappers around cargo
 ```
 
 ## Security
 
-This application follows Electron security best practices:
-
-- ✅ Context isolation enabled
-- ✅ Node integration disabled in renderer
-- ✅ Sandbox enabled
-- ✅ No remote module usage
-- ✅ Secure IPC with whitelist
-- ✅ Input validation in main process
+- The UI can only call the explicit commands defined in `src-tauri/src/commands.rs`; no general file or shell access is granted to the web view.
+- File commands only accept absolute paths under the user's home or the app data folder; `..` and symlink escapes are rejected.
+- Shell config writes: backup first, only the AliasForge managed block is replaced, atomic write, rollback available. Alias names and descriptions are sanitised before being written.
 
 ## Testing
 
-AliasForge includes a comprehensive test suite using Jest:
-
 ```bash
-# Run tests
-npm test
-
-# Run tests in watch mode
-npm run test:watch
-
-# Generate coverage report
-npm run test:coverage
+npm test          # cargo test: managed block, backups, rollback, path checks, import parsing
+npm run lint      # cargo fmt --check + clippy -D warnings
 ```
 
-### Test Coverage
-
-The test suite covers:
-- Window creation and configuration
-- IPC handlers (settings, aliases, shell detection, file operations)
-- Utility functions (path validation, shell config detection)
-- Error handling and edge cases
-- Async operations (file I/O, command execution)
-
-Coverage target: 80%+ across all major code paths.
-
-Coverage reports are generated in the `coverage/` directory:
-- HTML report: `coverage/lcov-report/index.html`
-- JSON report: `coverage/coverage-final.json`
-- LCOV format: `coverage/lcov.info`
+Tests cover: managed-block insert/replace with byte-exact preservation of surrounding content, damaged-marker refusal, backup + pruning, rollback (and undoing a rollback), symlinked and read-only-permission configs, non-UTF-8 configs, path validation and symlink escapes, per-shell syntax (zsh, bash, fish, PowerShell, cmd), import parsing, import/export round trip, and loading Electron-era data files.
 
 ## Development
 
 ### Architecture
 
-- **Main Process**: Handles file I/O, OS integration, and secure IPC handlers
-- **Preload Script**: Exposes minimal, explicit APIs via contextBridge
-- **Renderer Process**: UI logic only, no direct Node.js access
+- **Rust core**: file I/O, shell detection, backups, tray, update check, logging.
+- **Bridge**: `ui/static/js/bridge.js` exposes the same `window.api` the old Electron preload did, so UI code is unchanged.
+- **UI**: plain HTML/CSS/JS in `ui/`.
+
+Data lives in the same folder as the earlier Electron releases (`<app data>/AliasForge/data`), so upgrading keeps existing aliases and settings.
 
 ### Key Technologies
 
-- **Electron 28+**: Desktop application framework
-- **Node.js**: Backend runtime
-- **Pug**: HTML templating engine
-- **Modern CSS**: CSS variables, custom themes, responsive design
-- **Vanilla JavaScript**: No frameworks, modular architecture
-- **Jest 30+**: Testing framework with coverage reporting
-- **electron-updater**: Auto-update functionality
-- **electron-log**: Centralized logging
+- **Tauri 2 + Rust**, **Modern CSS** themes, **Vanilla JavaScript**
+- **tauri-plugin-log** for logging, **tauri-plugin-autostart** for launch at login
 
 ## Contributing
 

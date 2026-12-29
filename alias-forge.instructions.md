@@ -15,7 +15,7 @@ This document explains what AliasForge is, how it should feel, and what needs to
 AliasForge is a cross‑platform desktop app (macOS, Windows, Linux) for managing shell and CLI aliases in one place.
 Users define aliases once, then map them to platform‑specific commands for zsh/bash/fish/PowerShell/cmd.
 
-- Tech stack: Electron (Node), Pug templates, modern CSS.
+- Tech stack: Tauri 2 (Rust core), plain HTML/JS front end, modern CSS.
 - Vibe: VS Code–style interface with dark/light themes and a clean, developer‑friendly flow.
 
 ---
@@ -230,14 +230,14 @@ Notify on:
 
 ### 8.1 Technical structure
 
-- Electron main process:
+- Rust core (src-tauri):
   - File I/O for shell/profile files.
   - Backup management.
   - OS/shell detection.
-- Renderer (Pug + JS/TS + CSS):
+- Front end (ui/: HTML + JS + CSS):
   - UI rendering.
   - State management (aliases, profiles, settings).
-  - Talks to main via IPC channels (alias CRUD, export, settings).
+  - Talks to the Rust core via Tauri commands (window.api bridge) (alias CRUD, export, settings).
 - Storage:
   - App data folder per OS.
   - Use JSON (or a tiny embedded DB) for aliases and settings.
