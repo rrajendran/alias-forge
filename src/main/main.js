@@ -1,4 +1,5 @@
 const { app, BrowserWindow, ipcMain, dialog, shell } = require("electron");
+const { renderAliasLines } = require("./aliasBlock");
 const path = require("path");
 const fs = require("fs").promises;
 const { exec } = require("child_process");
@@ -653,25 +654,7 @@ async function writeAliasesToShell(aliases, shellName) {
     aliasBlock += "# Managed by AliasForge - do not edit manually\n";
     aliasBlock += "# Last updated: " + new Date().toISOString() + "\n\n";
     
-    const enabledAliases = aliases.filter(a => a.enabled);
-    
-    if (platform === "win32" && shellName === "powershell") {
-      // PowerShell format
-      for (const alias of enabledAliases) {
-        if (alias.description) {
-          aliasBlock += `# ${alias.description}\n`;
-        }
-        aliasBlock += `function ${alias.name} { ${alias.command} }\n`;
-      }
-    } else {
-      // Unix shell format
-      for (const alias of enabledAliases) {
-        if (alias.description) {
-          aliasBlock += `# ${alias.description}\n`;
-        }
-        aliasBlock += `alias ${alias.name}='${alias.command.replace(/'/g, "'\\''")}'\n`;
-      }
-    }
+    aliasBlock += renderAliasLines(aliases, platform, shellName);
     
     aliasBlock += "\n" + blockEnd + "\n";
     
