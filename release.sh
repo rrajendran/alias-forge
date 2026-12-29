@@ -1,89 +1,32 @@
 #!/bin/bash
+# Usage: ./release.sh <version>
+# Builds on THIS machine and uploads to a DRAFT release. Never publishes.
+# Publish by hand once every platform's installer is attached and tested.
 set -e
+GREEN='\033[0;32m'; RED='\033[0;31m'; NC='\033[0m'
+REPO=rrajendran/alias-forge
 
-# Colors for output
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-NC='\033[0m' # No Color
+[ -n "$1" ] || { echo -e "${RED}Usage: ./release.sh <version>${NC}"; exit 1; }
+[ "$(git branch --show-current)" = "main" ] || { echo -e "${RED}Release only from main${NC}"; exit 1; }
+git diff-index --quiet HEAD -- || { echo -e "${RED}Uncommitted changes${NC}"; exit 1; }
 
-# Validate input
-if [ -z "$1" ]; then
-    echo -e "${RED}Error: Version argument required${NC}"
-    echo "Usage: ./release.sh <version>"
-    echo "Examples:"
-    echo "  ./release.sh 1.0.3"
-    echo "  ./release.sh patch  (auto-increment patch)"
-    echo "  ./release.sh minor  (auto-increment minor)"
-    echo "  ./release.sh major  (auto-increment major)"
-    exit 1
+npm version "$1" --no-git-tag-version --allow-same-version >/dev/null
+v=$(node -p "require('./package.json').version")
+sed -i.bak -E "0,/^version = \".*\"/s//version = \"${v}\"/" src-tauri/Cargo.toml && rm -f src-tauri/Cargo.toml.bak
+sed -i.bak -E "s/\"version\": \"[^\"]+\"/\"version\": \"${v}\"/" src-tauri/tauri.conf.json && rm -f src-tauri/tauri.conf.json.bak
+
+if git rev-parse "v$v" >/dev/null 2>&1 || gh release view "v$v" --repo $REPO >/dev/null 2>&1; then
+  echo -e "${RED}v$v already exists (tag or release). Not touching it.${NC}"; exit 1
 fi
 
-release=$1
+(cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings)
+git add package.json src-tauri/Cargo.toml src-tauri/tauri.conf.json
+git diff --cached --quiet || git commit -m "AliasForge Release - v${v}"
+git tag "v$v"
+git push origin main "v$v"
 
-# Check for uncommitted changes
-if ! git diff-index --quiet HEAD --; then
-    echo -e "${YELLOW}Warning: You have uncommitted changes${NC}"
-    read -p "Continue anyway? (y/N) " -n 1 -r
-    echo
-    if [[ ! $REPLY =~ ^[Yy]$ ]]; then
-        exit 1
-    fi
-fi
-
-# Update version in package.json
-echo -e "${GREEN}→ Updating version to ${release}${NC}"
-npm version "$release" --no-git-tag-version
-
-# Get the actual version (in case patch/minor/major was used)
-new_version=$(node -p "require('./package.json').version")
-
-# Commit the version change
-echo -e "${GREEN}→ Committing version change${NC}"
-git add package.json
-git commit -m "Clyp Release - v${new_version}"
-
-# Delete existing tag if present
-echo -e "${GREEN}→ Preparing tag v${new_version}${NC}"
-if git rev-parse "v${new_version}" >/dev/null 2>&1; then
-    echo -e "${YELLOW}Tag v${new_version} already exists locally. Deleting...${NC}"
-    git tag -d "v${new_version}"
-fi
-
-if git ls-remote --tags origin | grep -q "refs/tags/v${new_version}"; then
-    echo -e "${YELLOW}Tag v${new_version} already exists on remote. Deleting...${NC}"
-    git push --delete origin "v${new_version}" || true
-fi
-
-# Create new tag
-echo -e "${GREEN}→ Creating tag v${new_version}${NC}"
-git tag "v${new_version}"
-
-# Push commits and tag
-echo -e "${GREEN}→ Pushing to origin${NC}"
-git push origin main
-git push origin "v${new_version}"
-
-# Delete existing GitHub release if present
-if gh release view "v${new_version}" --repo rrajendran/alias-forge >/dev/null 2>&1; then
-    echo -e "${YELLOW}Release v${new_version} already exists. Deleting...${NC}"
-    gh release delete "v${new_version}" --repo rrajendran/alias-forge --yes
-fi
-
-# Ask for release notes
-read -p "Enter release notes: " notes
-
-# Create GitHub release
-echo -e "${GREEN}→ Creating GitHub release${NC}"
-gh release create "v${new_version}" --title "Release - v${new_version}" --notes "$notes" --repo rrajendran/alias-forge
-
-# Clean dist folder
-echo -e "${GREEN}→ Cleaning dist folder${NC}"
-rm -rf dist
-
-# Run npm publish:all
-echo -e "${GREEN}→ Running npm run publish:all${NC}"
-npm run publish:all
-
-echo -e "${GREEN}✓ Release v${new_version} completed successfully!${NC}"
-echo "GitHub Actions will now build and publish the release."
+gh release create "v$v" --draft --title "Release - v$v" --notes-file releaseNote.md --repo $REPO
+(cd src-tauri && cargo tauri build)
+find src-tauri/target/release/bundle -type f \( -name '*.dmg' -o -name '*-setup.exe' -o -name '*.AppImage' -o -name '*.deb' \) \
+  -exec gh release upload "v$v" {} --repo $REPO --clobber \;
+echo -e "${GREEN}Draft v$v ready. Publish manually after testing.${NC}"

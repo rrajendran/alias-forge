@@ -1,0 +1,58 @@
+name: Release
+
+# Builds the installers on macOS, Windows and Linux and attaches them to a
+# DRAFT release. Publishing is always a manual step.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v2.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            args: --target aarch64-apple-darwin --bundles dmg
+            targets: aarch64-apple-darwin
+          - os: macos-13
+            args: --target x86_64-apple-darwin --bundles dmg
+            targets: x86_64-apple-darwin
+          - os: windows-latest
+            args: --bundles nsis
+            targets: ""
+          - os: ubuntu-22.04
+            args: --bundles appimage,deb
+            targets: ""
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev
+      - name: Test
+        working-directory: src-tauri
+        run: cargo test
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: src-tauri
+          tagName: v__VERSION__
+          releaseName: "Release - v__VERSION__"
+          releaseBody: "See releaseNote.md. Draft: do not publish until all four installers are attached and tested."
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}

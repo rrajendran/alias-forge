@@ -1,1 +1,0 @@
-npx electron-icon-builder --input=assets/icon-glass.png  --output=./assets
