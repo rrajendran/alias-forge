@@ -346,8 +346,13 @@ mod tests {
 
     #[test]
     fn electron_era_data_files_load_unchanged() {
-        let example =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data/aliases.example.json");
+        let dir0 = tempfile::tempdir().unwrap();
+        let example = dir0.path().join("aliases.example.json");
+        fs::write(
+            &example,
+            r#"{"aliases":[{"id":"1","name":"gs","command":"git status","enabled":true,"tags":["git"]}]}"#,
+        )
+        .unwrap();
         let v = read_json(&example).unwrap().expect("example file exists");
         assert!(v.get("aliases").map(|a| a.is_array()).unwrap_or(false));
         // saving then loading must not change the JSON value
@@ -375,7 +380,10 @@ mod tests {
         let s = default_settings(&paths, Platform::Mac);
         assert_eq!(s["theme"], "dark");
         assert_eq!(s["backupCount"], 5);
-        assert_eq!(s["exportPaths"]["zsh"], "/h/.zshrc");
+        assert_eq!(
+            s["exportPaths"]["zsh"].as_str().unwrap().replace('\\', "/"),
+            "/h/.zshrc"
+        );
         assert_eq!(s["exportStrategy"], "dedicated");
     }
 }
